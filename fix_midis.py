@@ -14,11 +14,15 @@ Files that are already correct are skipped, so it is safe to run repeatedly
 (e.g. while another machine is still generating). Files modified in the last
 --min-age seconds are skipped too, in case they are still being written.
 
+--force processes every file even if it looks correct: use it to change the
+instruments of files that are already fixed (with --programs), or to re-render
+all the WAVs.
+
 Only the standard library is needed.
 
 Usage:
   python3 fix_midis.py [DIR] [--soundfont font.sf2] [--programs 40 41 42 43]
-                       [--tempo 120] [--min-age 30] [--no-wav] [--dry-run]
+                       [--tempo 120] [--min-age 30] [--no-wav] [--dry-run] [--force]
 """
 import argparse
 import os
@@ -191,7 +195,7 @@ def repair(tracks, programs, tempo_bpm):
 
 def render(mid, wav, soundfont):
     tmp = wav + ".tmp.wav"
-    r = subprocess.run(["fluidsynth", "-ni", soundfont, mid, "-F", tmp, "-r", "44100"],
+    r = subprocess.run(["fluidsynth", "-ni", "-F", tmp, "-r", "44100", soundfont, mid],
                        stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
     if r.returncode != 0 or not os.path.exists(tmp):
         print(f"    fluidsynth failed: {r.stderr.strip()[:200]}")
@@ -211,6 +215,8 @@ def main():
                     help="skip files modified less than this many seconds ago")
     ap.add_argument("--no-wav", action="store_true", help="don't re-render WAVs")
     ap.add_argument("--dry-run", action="store_true", help="only report what would change")
+    ap.add_argument("--force", action="store_true",
+                    help="rewrite and re-render every file, even ones that already look correct")
     args = ap.parse_args()
 
     can_render = not args.no_wav and shutil.which("fluidsynth") and os.path.exists(args.soundfont)
@@ -230,10 +236,10 @@ def main():
             print(f"  {name}: could not read ({e})")
             failed += 1
             continue
-        if division & 0x8000 or not needs_fix(tracks):
+        if division & 0x8000 or not (args.force or needs_fix(tracks)):
             skipped += 1
             continue
-        print(f"  {name}: fixing")
+        print(f"  {name}: {'fixing' if needs_fix(tracks) else 'forcing'}")
         fixed += 1
         if args.dry_run:
             continue
