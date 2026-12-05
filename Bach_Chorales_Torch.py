@@ -7,7 +7,7 @@
 # 
 # First install needed libraries
 
-# In[32]:
+# In[33]:
 
 
 import os
@@ -17,7 +17,7 @@ os.system("cp /usr/share/sounds/sf2/FluidR3_GM.sf2 ./font.sf2")
 
 # Imports, and pick the fastest device available (CUDA GPU, Apple Silicon GPU, or CPU)
 
-# In[21]:
+# In[34]:
 
 
 import torch
@@ -57,7 +57,7 @@ print("Using device:", device)
 
 # ## Preprocess
 
-# In[3]:
+# In[35]:
 
 
 def quartet_to_midi(chorale, midi_file, tempo=120):
@@ -109,7 +109,7 @@ def quartet_to_midi(chorale, midi_file, tempo=120):
 	print(f"Saved MIDI file to {midi_file}")
 
 
-# In[4]:
+# In[36]:
 
 
 def array_to_midi(notes, midi_file, tempo=120):
@@ -160,7 +160,7 @@ def array_to_midi(notes, midi_file, tempo=120):
 		print(f"Saved MIDI file to {midi_file}")
 
 
-# In[5]:
+# In[37]:
 
 
 def closest_major(song):
@@ -181,7 +181,7 @@ def closest_major(song):
   return result_key, result
 
 
-# In[6]:
+# In[38]:
 
 
 def closest_minor(song):
@@ -202,7 +202,7 @@ def closest_minor(song):
     return result_key, result
 
 
-# In[7]:
+# In[39]:
 
 
 def closest_key(song):
@@ -215,7 +215,7 @@ def closest_key(song):
     return minor_key
 
 
-# In[8]:
+# In[40]:
 
 
 def insert_row_every_nth(A, skip=16):
@@ -239,7 +239,7 @@ def insert_row_every_nth(A, skip=16):
   return new_A
 
 
-# In[9]:
+# In[41]:
 
 
 def load_files(directory):
@@ -268,7 +268,7 @@ def load_files(directory):
   return DM, shift
 
 
-# In[10]:
+# In[42]:
 
 
 def get_windows(DM, width = 256, encoded=True):
@@ -292,7 +292,7 @@ def get_windows(DM, width = 256, encoded=True):
   # Y remains with shape (num_samples, 4)
 
 
-# In[11]:
+# In[43]:
 
 
 def get_zero_rows(A):
@@ -306,7 +306,7 @@ def get_zero_rows(A):
   return rows_starting_with_zeros
 
 
-# In[12]:
+# In[44]:
 
 
 def display_piano_roll(midi_file_path):
@@ -329,7 +329,7 @@ def display_piano_roll(midi_file_path):
         print(f"Error processing MIDI file: {e}")
 
 
-# In[13]:
+# In[45]:
 
 
 warnings.filterwarnings("ignore", category=UserWarning)
@@ -346,7 +346,7 @@ def plot_piano_roll(midi_file_path, start_pitch=36, end_pitch=84, fs=100):
 
 # ## Load Data
 
-# In[14]:
+# In[46]:
 
 
 DM, global_shift = load_files(directory = f"{PATH}/bach/train")
@@ -358,7 +358,7 @@ print("num_classes:", num_classes)
 # ## Model
 # The encoder reads the 256-token window (64 time steps of S, A, T, B) and summarizes it as one feature vector. Each voice has its own output head; each head also sees the voices decided before it (the true notes during training, the sampled notes during generation). The heads return logits; softmax is applied in the loss and when sampling.
 
-# In[18]:
+# In[47]:
 
 
 class Bach(nn.Module):
@@ -404,7 +404,7 @@ print(f"{sum(p.numel() for p in model.parameters()):,} parameters")
 
 # ## Train
 
-# In[22]:
+# In[ ]:
 
 
 VOICES = ["S", "A", "T", "B"]
@@ -419,38 +419,51 @@ test_set = to_tensors(X_test, Y_test)
 print(f"train {len(train_set)}, validation {len(val_set)}, test {len(test_set)}")
 
 def run_epoch(model, loader, optimizer=None, desc=None):
-  """One pass over loader, with a progress bar. Trains if an optimizer is given, otherwise just scores.
+    """One pass over loader, with a progress bar. Trains if an optimizer is given, otherwise just scores.
   Returns the total loss and each voice's loss and accuracy."""
-  training = optimizer is not None
-  model.train(training)
-  # Running totals stay on the device, so the GPU isn't made to wait for the CPU after every batch
-  loss_sum = torch.zeros(4, device=device)
-  correct = torch.zeros(4, device=device)
-  count = 0
-  bar = tqdm(loader, desc=desc or ("train" if training else "eval"), unit="batch", leave=False)
-  with torch.set_grad_enabled(training):
-    for step, (xb, yb) in enumerate(bar, 1):
-      xb, yb = xb.to(device, non_blocking=True), yb.to(device, non_blocking=True)
-      logits = model(xb, yb)
-      losses = [F.cross_entropy(l, yb[:, v]) for v, l in enumerate(logits)]
-      loss = sum(losses)
-      if training:
-        optimizer.zero_grad(set_to_none=True)
-        loss.backward()
-        optimizer.step()
-      n = len(xb)
-      count += n
-      loss_sum += torch.stack([l.detach() for l in losses]) * n
-      correct += torch.stack([(l.argmax(-1) == yb[:, v]).sum() for v, l in enumerate(logits)]).float()
-      if step % 10 == 0 or step == len(loader):   # reading the totals back waits for the GPU, so not every batch
-        bar.set_postfix(loss=f"{loss_sum.sum().item() / count:.3f}",
-                        acc=f"{correct.mean().item() / count:.3f}")
-  loss_sum, correct = loss_sum.cpu().numpy(), correct.cpu().numpy()
-  result = {"loss": loss_sum.sum() / count}
-  for v, name in enumerate(VOICES):
-    result[f"{name}_loss"] = loss_sum[v] / count
-    result[f"{name}_acc"] = correct[v] / count
-  return result
+    training = optimizer is not None
+    model.train(training)
+    # Running totals stay on the device, so the GPU isn't made to wait for the CPU after every batch
+    loss_sum = torch.zeros(4, device=device)
+    correct = torch.zeros(4, device=device)
+    count = 0
+    pin = device.type == "cuda"      # add this line: non-blocking copies are only safe from pinned memory on CUDA
+
+    bar = tqdm(
+        loader,
+        desc=desc or ("train" if training else "eval"),
+        unit="batch",
+        leave=False,
+    )
+    with torch.set_grad_enabled(training):
+        for step, (xb, yb) in enumerate(bar, 1):
+            xb, yb = xb.to(device, non_blocking=pin), yb.to(device, non_blocking=pin)
+            logits = model(xb, yb)
+            losses = [F.cross_entropy(l, yb[:, v]) for v, l in enumerate(logits)]
+            loss = sum(losses)
+            if training:
+                optimizer.zero_grad(set_to_none=True)
+                loss.backward()
+                optimizer.step()
+            n = len(xb)
+            count += n
+            loss_sum += torch.stack([l.detach() for l in losses]) * n
+            correct += torch.stack(
+                [(l.argmax(-1) == yb[:, v]).sum() for v, l in enumerate(logits)]
+            ).float()
+            if step % 10 == 0 or step == len(
+                loader
+            ):  # reading the totals back waits for the GPU, so not every batch
+                bar.set_postfix(
+                    loss=f"{loss_sum.sum().item() / count:.3f}",
+                    acc=f"{correct.mean().item() / count:.3f}",
+                )
+    loss_sum, correct = loss_sum.cpu().numpy(), correct.cpu().numpy()
+    result = {"loss": loss_sum.sum() / count}
+    for v, name in enumerate(VOICES):
+        result[f"{name}_loss"] = loss_sum[v] / count
+        result[f"{name}_acc"] = correct[v] / count
+    return result
 
 def summary(r):
   return f"loss {r['loss']:.3f} | " + " ".join(f"{v} {r[v + '_acc']:.3f}" for v in VOICES)
@@ -489,7 +502,7 @@ optimizer = torch.optim.Adam(model.parameters(), lr=0.01)
 fit(model, optimizer, epochs=1, batch_size=256)
 
 
-# In[26]:
+# In[ ]:
 
 
 fit(model, optimizer, epochs=10, batch_size=512, patience=3, checkpoint_dir=f"{PATH}/snapshots")
@@ -497,7 +510,7 @@ fit(model, optimizer, epochs=10, batch_size=512, patience=3, checkpoint_dir=f"{P
 
 # Optional: load a saved checkpoint instead of training (set the file name).
 
-# In[28]:
+# In[ ]:
 
 
 # checkpoint = torch.load(f"{PATH}/snapshots/bach-YYYYMMDD-NN-L.LL.pt", map_location=device)
@@ -509,7 +522,7 @@ fit(model, optimizer, epochs=10, batch_size=512, patience=3, checkpoint_dir=f"{P
 # ## Evaluate
 # Score the trained model on the 20% test split, which it never saw during training.
 
-# In[29]:
+# In[ ]:
 
 
 results = run_epoch(model, DataLoader(test_set, batch_size=1024))
@@ -520,7 +533,7 @@ for name, value in results.items():
 
 # ## Generate
 
-# In[30]:
+# In[ ]:
 
 
 @torch.no_grad()
@@ -584,7 +597,7 @@ def generate_batch(model, seeds, num, temperatures, max_ending=64):
   return songs
 
 
-# In[31]:
+# In[ ]:
 
 
 outpath = f"{PATH}/generated_songs"
