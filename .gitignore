@@ -5,3 +5,5 @@
 __pycache__/
 bach/.DS_Store
 .DS_Store
+*.sf2
+*.SF2
