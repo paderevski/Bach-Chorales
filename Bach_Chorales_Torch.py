@@ -4,15 +4,16 @@
 # # Bach Chorales (PyTorch)
 
 # A Bach Chorale generator based on a small bidirectional GRU network, in PyTorch. Trains all four voices simultaneously, with teacher forcing per voice: bass is predicted first, then soprano given the bass, alto given bass and soprano, tenor given all three.
-# 
+#
 # First install needed libraries
 
 # In[33]:
 
 
 import os
-os.system("apt install fluidsynth")
-os.system("cp /usr/share/sounds/sf2/FluidR3_GM.sf2 ./font.sf2")
+
+# os.system("apt install fluidsynth")
+# os.system("cp /usr/share/sounds/sf2/FluidR3_GM.sf2 ./font.sf2")
 
 
 # Imports, and pick the fastest device available (CUDA GPU, Apple Silicon GPU, or CPU)
@@ -45,11 +46,11 @@ import warnings
 PATH = "."
 
 if torch.cuda.is_available():
-  device = torch.device("cuda")
+    device = torch.device("cuda")
 elif torch.backends.mps.is_available():
-  device = torch.device("mps")
+    device = torch.device("mps")
 else:
-  device = torch.device("cpu")
+    device = torch.device("cpu")
 print("Using device:", device)
 
 
@@ -61,124 +62,161 @@ print("Using device:", device)
 
 
 def quartet_to_midi(chorale, midi_file, tempo=120):
-	"""Convert an SATB array from the JSB Chorales dataset to MIDI.
+    """Convert an SATB array from the JSB Chorales dataset to MIDI.
 
-	Each row is one 16th-note time step; columns are soprano, alto, tenor, bass;
-	values are MIDI note numbers (0 = rest). Each voice gets its own track and
-	its own channel, with its own instrument on that channel."""
-	mid = MidiFile(type=1)
-	ticks_per_beat = mid.ticks_per_beat
-	ticks_per_step = ticks_per_beat // 4   # 16th notes
+    Each row is one 16th-note time step; columns are soprano, alto, tenor, bass;
+    values are MIDI note numbers (0 = rest). Each voice gets its own track and
+    its own channel, with its own instrument on that channel."""
+    mid = MidiFile(type=1)
+    ticks_per_beat = mid.ticks_per_beat
+    ticks_per_step = ticks_per_beat // 4  # 16th notes
 
-	# Tempo / conductor track
-	conductor = MidiTrack()
-	mid.tracks.append(conductor)
-	conductor.append(MetaMessage('set_tempo', tempo=mido.bpm2tempo(tempo), time=0))
-	conductor.append(MetaMessage('time_signature', numerator=4, denominator=4, time=0))
+    # Tempo / conductor track
+    conductor = MidiTrack()
+    mid.tracks.append(conductor)
+    conductor.append(MetaMessage("set_tempo", tempo=mido.bpm2tempo(tempo), time=0))
+    conductor.append(MetaMessage("time_signature", numerator=4, denominator=4, time=0))
 
-	names = ["Soprano", "Alto", "Tenor", "Bass"]
-	programs = [40, 41, 42, 43]   # violin, viola, cello, contrabass
-	velocity = 100
-	for voice in range(4):
-		channel = voice  # one channel per voice (never 9, the drum channel)
-		track = MidiTrack()
-		mid.tracks.append(track)
-		track.append(MetaMessage('track_name', name=names[voice], time=0))
-		track.append(Message('program_change', program=programs[voice], channel=channel, time=0))
+    names = ["Soprano", "Alto", "Tenor", "Bass"]
+    programs = [40, 41, 42, 43]  # violin, viola, cello, contrabass
+    velocity = 100
+    for voice in range(4):
+        channel = voice  # one channel per voice (never 9, the drum channel)
+        track = MidiTrack()
+        mid.tracks.append(track)
+        track.append(MetaMessage("track_name", name=names[voice], time=0))
+        track.append(
+            Message("program_change", program=programs[voice], channel=channel, time=0)
+        )
 
-		prev_note = 0
-		now = 0
-		last_event = 0
-		for notes in chorale:
-			midi_note = int(notes[voice])
-			if midi_note != prev_note:
-				if prev_note > 0:   # end the sounding note (nothing to end after a rest)
-					track.append(Message('note_off', note=prev_note, velocity=0,
-															 time=now - last_event, channel=channel))
-					last_event = now
-				if midi_note > 0:
-					track.append(Message('note_on', note=midi_note, velocity=velocity,
-															 time=now - last_event, channel=channel))
-					last_event = now
-			prev_note = midi_note
-			now += ticks_per_step
-		if prev_note > 0:   # hold the final chord a little longer (fermata)
-			track.append(Message('note_off', note=prev_note, velocity=0,
-													 time=now - last_event + ticks_per_step * 12, channel=channel))
-	mid.save(midi_file)
-	print(f"Saved MIDI file to {midi_file}")
+        prev_note = 0
+        now = 0
+        last_event = 0
+        for notes in chorale:
+            midi_note = int(notes[voice])
+            if midi_note != prev_note:
+                if prev_note > 0:  # end the sounding note (nothing to end after a rest)
+                    track.append(
+                        Message(
+                            "note_off",
+                            note=prev_note,
+                            velocity=0,
+                            time=now - last_event,
+                            channel=channel,
+                        )
+                    )
+                    last_event = now
+                if midi_note > 0:
+                    track.append(
+                        Message(
+                            "note_on",
+                            note=midi_note,
+                            velocity=velocity,
+                            time=now - last_event,
+                            channel=channel,
+                        )
+                    )
+                    last_event = now
+            prev_note = midi_note
+            now += ticks_per_step
+        if prev_note > 0:  # hold the final chord a little longer (fermata)
+            track.append(
+                Message(
+                    "note_off",
+                    note=prev_note,
+                    velocity=0,
+                    time=now - last_event + ticks_per_step * 12,
+                    channel=channel,
+                )
+            )
+    mid.save(midi_file)
+    print(f"Saved MIDI file to {midi_file}")
 
 
 # In[36]:
 
 
 def array_to_midi(notes, midi_file, tempo=120):
-		"""Convert a single note array to MIDI."""
-		# Create a new MIDI file with a single track
-		mid = MidiFile()
-		track = MidiTrack()
-		mid.tracks.append(track)
+    """Convert a single note array to MIDI."""
+    # Create a new MIDI file with a single track
+    mid = MidiFile()
+    track = MidiTrack()
+    mid.tracks.append(track)
 
-		# Set tempo (500000 microseconds per beat = 120 BPM)
-		tempo_value = 500000  # in microseconds per beat
-		track.append(Message('program_change', program=0, time=0))  # Piano
+    # Set tempo (500000 microseconds per beat = 120 BPM)
+    tempo_value = 500000  # in microseconds per beat
+    track.append(Message("program_change", program=0, time=0))  # Piano
 
-		# Each row in the CSV represents a time step (e.g., a 16th note)
-		# Each column represents a voice (soprano, alto, tenor, bass)
-		# The values represent MIDI note numbers
+    # Each row in the CSV represents a time step (e.g., a 16th note)
+    # Each column represents a voice (soprano, alto, tenor, bass)
+    # The values represent MIDI note numbers
 
-		ticks_per_beat = mid.ticks_per_beat
-		# Let's use 16th notes (1/4 of a beat)
-		ticks_per_step = ticks_per_beat // 4
+    ticks_per_beat = mid.ticks_per_beat
+    # Let's use 16th notes (1/4 of a beat)
+    ticks_per_step = ticks_per_beat // 4
 
-		# Process each time step
-		active_notes = {}  # To keep track of currently playing notes
+    # Process each time step
+    active_notes = {}  # To keep track of currently playing notes
 
-		velocity = 100
-		prev_note = 0
-		now = 0
-		last_event = 0
-		voice = 0
-		for note in notes[0]:
-			note_id = (voice, note)
+    velocity = 100
+    prev_note = 0
+    now = 0
+    last_event = 0
+    voice = 0
+    for note in notes[0]:
+        note_id = (voice, note)
 
-			# Convert to integer MIDI note number
-			midi_note = int(note)
-			if midi_note == prev_note:
-				pass
-			else:
-				track.append(Message('note_off', note=prev_note, velocity=0,
-												time=now-last_event, channel=voice % 16))
-				track.append(Message('note_on', note=midi_note, velocity=velocity,
-												time=0, channel=voice % 16))
-				last_event = now
-			prev_note = midi_note
-			now = now + ticks_per_step
+        # Convert to integer MIDI note number
+        midi_note = int(note)
+        if midi_note == prev_note:
+            pass
+        else:
+            track.append(
+                Message(
+                    "note_off",
+                    note=prev_note,
+                    velocity=0,
+                    time=now - last_event,
+                    channel=voice % 16,
+                )
+            )
+            track.append(
+                Message(
+                    "note_on",
+                    note=midi_note,
+                    velocity=velocity,
+                    time=0,
+                    channel=voice % 16,
+                )
+            )
+            last_event = now
+        prev_note = midi_note
+        now = now + ticks_per_step
 
-		# Save the MIDI file
-		mid.save(midi_file)
-		print(f"Saved MIDI file to {midi_file}")
+    # Save the MIDI file
+    mid.save(midi_file)
+    print(f"Saved MIDI file to {midi_file}")
 
 
 # In[37]:
 
 
 def closest_major(song):
-  """Return a key 0-11 corresponding to the closest major key to the given song"""
-  song = np.reshape(song,song.shape[0]*song.shape[1])
-  song = song - 60
-  song = song % 12
-  major = np.array([1,0,0,0,1,0,0,1,0,0,0,0]) / 3
-  target = np.histogram(song, bins=np.arange(13)-0.5)[0]
-  target = target / np.sum(target)
-  result = 0
-  for i in range(12):
-    key = np.roll(major,i)
-    dist = np.sum(np.abs(key-target))
-    if dist < result or result == 0:
-      result = dist
-      result_key = i
-  return result_key, result
+    """Return a key 0-11 corresponding to the closest major key to the given song"""
+    song = np.reshape(song, song.shape[0] * song.shape[1])
+    song = song - 60
+    song = song % 12
+    major = np.array([1, 0, 0, 0, 1, 0, 0, 1, 0, 0, 0, 0]) / 3
+    target = np.histogram(song, bins=np.arange(13) - 0.5)[0]
+    target = target / np.sum(target)
+    result = 0
+    for i in range(12):
+        key = np.roll(major, i)
+        dist = np.sum(np.abs(key - target))
+        if dist < result or result == 0:
+            result = dist
+            result_key = i
+    return result_key, result
 
 
 # In[38]:
@@ -186,19 +224,19 @@ def closest_major(song):
 
 def closest_minor(song):
     """Return a key 0-11 corresponding to the closest minor key to the given song"""
-    song = np.reshape(song,song.shape[0]*song.shape[1])
+    song = np.reshape(song, song.shape[0] * song.shape[1])
     song = song - 60
     song = song % 12
-    minor = np.array([1,0,0,1,0,0,0,1,0,0,0,0]) / 3
-    target = np.histogram(song, bins=np.arange(13)-0.5)[0]
+    minor = np.array([1, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 0]) / 3
+    target = np.histogram(song, bins=np.arange(13) - 0.5)[0]
     target = target / np.sum(target)
     result = 0
     for i in range(12):
-      key = np.roll(minor,i)
-      dist = np.sum(np.abs(key-target))
-      if dist < result or result == 0:
-        result = dist
-        result_key = i
+        key = np.roll(minor, i)
+        dist = np.sum(np.abs(key - target))
+        if dist < result or result == 0:
+            result = dist
+            result_key = i
     return result_key, result
 
 
@@ -206,104 +244,111 @@ def closest_minor(song):
 
 
 def closest_key(song):
-  """Return a key 0-11 corresponding to the closest key to the given song"""
-  major_key, major_dist = closest_major(song)
-  minor_key, minor_dist = closest_minor(song)
-  if major_dist < minor_dist:
-    return major_key
-  else:
-    return minor_key
+    """Return a key 0-11 corresponding to the closest key to the given song"""
+    major_key, major_dist = closest_major(song)
+    minor_key, minor_dist = closest_minor(song)
+    if major_dist < minor_dist:
+        return major_key
+    else:
+        return minor_key
 
 
 # In[40]:
 
 
 def insert_row_every_nth(A, skip=16):
-  # Create a new matrix with enough rows to accommodate the insertions
-  new_rows = A.shape[0] + A.shape[0] // skip
-  new_A = np.zeros((new_rows, A.shape[1]), dtype=A.dtype)
+    # Create a new matrix with enough rows to accommodate the insertions
+    new_rows = A.shape[0] + A.shape[0] // skip
+    new_A = np.zeros((new_rows, A.shape[1]), dtype=A.dtype)
 
-  # Iterate through the rows of the original matrix
-  new_index = 0
-  new_A[new_index] = [1, 1, 1, 1] # Insert the new row
-  new_index += 1
-  for i in range(A.shape[0]-1):
-    # Copy the original row
-    new_A[new_index] = A[i]
+    # Iterate through the rows of the original matrix
+    new_index = 0
+    new_A[new_index] = [1, 1, 1, 1]  # Insert the new row
     new_index += 1
+    for i in range(A.shape[0] - 1):
+        # Copy the original row
+        new_A[new_index] = A[i]
+        new_index += 1
 
-    # Insert a new row every 16th row
-    if (i + 1) % skip == 0 and i < A.shape[0] -1:
-      new_A[new_index] = [1, 1, 1, 1] # Insert the new row
-      new_index += 1
-  return new_A
+        # Insert a new row every 16th row
+        if (i + 1) % skip == 0 and i < A.shape[0] - 1:
+            new_A[new_index] = [1, 1, 1, 1]  # Insert the new row
+            new_index += 1
+    return new_A
 
 
 # In[41]:
 
 
 def load_files(directory):
-  """load csv files into a numpy array, separating each with [0,0,0,0] and transposing to C maj/min"""
-  DM = np.array([0,0,0,0])
-  csv_files = [os.path.join(directory, file) for file in os.listdir(directory) if file.endswith('.csv')]
-  for file in csv_files:
-    df = pd.read_csv(file)
-    dm = np.array(df)
-    key = closest_key(dm)
-    if key>6:
-      key -= 12
-    dm[dm>0] -= key
-    # dm = insert_row_every_nth(dm, 16)
-    DM = np.append(DM,dm)
-    DM = np.append(DM,[0,0,0,0])
+    """load csv files into a numpy array, separating each with [0,0,0,0] and transposing to C maj/min"""
+    DM = np.array([0, 0, 0, 0])
+    csv_files = [
+        os.path.join(directory, file)
+        for file in os.listdir(directory)
+        if file.endswith(".csv")
+    ]
+    for file in csv_files:
+        df = pd.read_csv(file)
+        dm = np.array(df)
+        key = closest_key(dm)
+        if key > 6:
+            key -= 12
+        dm[dm > 0] -= key
+        # dm = insert_row_every_nth(dm, 16)
+        DM = np.append(DM, dm)
+        DM = np.append(DM, [0, 0, 0, 0])
 
-
-  shift =  (np.min(DM[DM>0])-1)
-  DM[DM>0] -= shift
-  print("DM data range after shifting", np.min(DM[DM>0]),np.max(DM))
-  plt.hist(DM)
-  plt.title("Frequency of notes")
-  plt.xlabel("Note")
-  plt.ylabel("Frequency")
-  return DM, shift
+    shift = np.min(DM[DM > 0]) - 1
+    DM[DM > 0] -= shift
+    print("DM data range after shifting", np.min(DM[DM > 0]), np.max(DM))
+    plt.hist(DM)
+    plt.title("Frequency of notes")
+    plt.xlabel("Note")
+    plt.ylabel("Frequency")
+    return DM, shift
 
 
 # In[42]:
 
 
-def get_windows(DM, width = 256, encoded=True):
-  """Convert matrix DM into windows of width width"""
-  X = []
-  Y = []
-  for i in range(0, DM.shape[0] - width - 4, 4): # Changed loop condition to ensure enough space for y
-      x = DM[i:i + width]
-      y = DM[i + width:i + width + 4] # Changed y to ensure shape is always (4,)
-      X.append(x)
-      Y.append(y)
-  X = np.array(X)
-  Y = np.array(Y)
-  if encoded:
-    X = X.reshape(X.shape[0], X.shape[1])
-  else:
-    X = X.reshape(X.shape[0], X.shape[1], 1)
-  print("X shape: ", X.shape)
-  print("Y shape: ", Y.shape)
-  return X, Y
-  # Y remains with shape (num_samples, 4)
+def get_windows(DM, width=256, encoded=True):
+    """Convert matrix DM into windows of width width"""
+    X = []
+    Y = []
+    for i in range(
+        0, DM.shape[0] - width - 4, 4
+    ):  # Changed loop condition to ensure enough space for y
+        x = DM[i : i + width]
+        y = DM[i + width : i + width + 4]  # Changed y to ensure shape is always (4,)
+        X.append(x)
+        Y.append(y)
+    X = np.array(X)
+    Y = np.array(Y)
+    if encoded:
+        X = X.reshape(X.shape[0], X.shape[1])
+    else:
+        X = X.reshape(X.shape[0], X.shape[1], 1)
+    print("X shape: ", X.shape)
+    print("Y shape: ", Y.shape)
+    return X, Y
+    # Y remains with shape (num_samples, 4)
 
 
 # In[43]:
 
 
 def get_zero_rows(A):
-  """Return the rows of A that start with [0, 0, 0, 0]"""
-  rows_starting_with_zeros = []
-  for i in range(len(A)):
-      if np.array_equal(A[i][:4], [0, 0, 0, 0]):
-          rows_starting_with_zeros.append(A[i])
+    """Return the rows of A that start with [0, 0, 0, 0]"""
+    rows_starting_with_zeros = []
+    for i in range(len(A)):
+        if np.array_equal(A[i][:4], [0, 0, 0, 0]):
+            rows_starting_with_zeros.append(A[i])
 
-  print(f"Number of rows in X_test starting with [0, 0, 0, 0]: {len(rows_starting_with_zeros)}")
-  return rows_starting_with_zeros
+    print(
+        f"Number of rows in X_test starting with [0, 0, 0, 0]: {len(rows_starting_with_zeros)}"
+    )
+    return rows_starting_with_zeros
 
 
 # In[44]:
@@ -316,13 +361,15 @@ def display_piano_roll(midi_file_path):
         piano_roll = midi_data.get_piano_roll(fs=100)  # Adjust fs for resolution
 
         plt.figure(figsize=(10, 6))
-        librosa.display.specshow(piano_roll,
-                                 hop_length=1,
-                                 sr=100,
-                                 x_axis='time',
-                                 y_axis='cqt_note',
-                                 cmap='Blues')
-        plt.title('Piano Roll')
+        librosa.display.specshow(
+            piano_roll,
+            hop_length=1,
+            sr=100,
+            x_axis="time",
+            y_axis="cqt_note",
+            cmap="Blues",
+        )
+        plt.title("Piano Roll")
         plt.show()
 
     except Exception as e:
@@ -334,12 +381,18 @@ def display_piano_roll(midi_file_path):
 
 warnings.filterwarnings("ignore", category=UserWarning)
 
+
 def plot_piano_roll(midi_file_path, start_pitch=36, end_pitch=84, fs=100):
     pm = pretty_midi.PrettyMIDI(midi_file_path)
     # Use librosa's specshow function for displaying the piano roll
-    librosa.display.specshow(pm.get_piano_roll(fs)[start_pitch:end_pitch],
-                             hop_length=1, sr=fs, x_axis='time', y_axis='cqt_note',
-                             fmin=pretty_midi.note_number_to_hz(start_pitch))
+    librosa.display.specshow(
+        pm.get_piano_roll(fs)[start_pitch:end_pitch],
+        hop_length=1,
+        sr=fs,
+        x_axis="time",
+        y_axis="cqt_note",
+        fmin=pretty_midi.note_number_to_hz(start_pitch),
+    )
     plt.title(midi_file_path)
     plt.show()
 
@@ -349,9 +402,13 @@ def plot_piano_roll(midi_file_path, start_pitch=36, end_pitch=84, fs=100):
 # In[46]:
 
 
-DM, global_shift = load_files(directory = f"{PATH}/bach/train")
-X, Y = get_windows(DM, width = 256, encoded = True)   # Y: (samples, 4) note tokens, columns S, A, T, B
-num_classes = int(DM.max()) + 1                        # tokens 0..max (0 = rest)
+print("Running Script...")
+
+DM, global_shift = load_files(directory=f"{PATH}/bach/train")
+X, Y = get_windows(
+    DM, width=256, encoded=True
+)  # Y: (samples, 4) note tokens, columns S, A, T, B
+num_classes = int(DM.max()) + 1  # tokens 0..max (0 = rest)
 print("num_classes:", num_classes)
 
 
@@ -360,42 +417,47 @@ print("num_classes:", num_classes)
 
 # In[47]:
 
+print("Creating training class...")
+
 
 class Bach(nn.Module):
-  def __init__(self, num_classes, embed_dim=1000, hidden=256, features=128):
-    super().__init__()
-    self.num_classes = num_classes
-    C = num_classes
-    self.embed = nn.Embedding(C + 1, embed_dim)
-    # Dropout on each GRU layer's input (like Keras' GRU(dropout=...)); cuDNN is used automatically on CUDA
-    self.drop1 = nn.Dropout(0.2)
-    self.gru1 = nn.GRU(embed_dim, hidden, batch_first=True, bidirectional=True)
-    self.drop2 = nn.Dropout(0.3)
-    self.gru2 = nn.GRU(2 * hidden, hidden, batch_first=True, bidirectional=True)
-    self.project = nn.Sequential(nn.Linear(2 * hidden, features), nn.ReLU(), nn.LayerNorm(features))
-    self.headB = nn.Linear(features, C)
-    self.headS = nn.Linear(features + C, C)
-    self.headA = nn.Linear(features + 2 * C, C)
-    self.headT = nn.Linear(features + 3 * C, C)
+    def __init__(self, num_classes, embed_dim=1000, hidden=256, features=128):
+        super().__init__()
+        self.num_classes = num_classes
+        C = num_classes
+        self.embed = nn.Embedding(C + 1, embed_dim)
+        # Dropout on each GRU layer's input (like Keras' GRU(dropout=...)); cuDNN is used automatically on CUDA
+        self.drop1 = nn.Dropout(0.2)
+        self.gru1 = nn.GRU(embed_dim, hidden, batch_first=True, bidirectional=True)
+        self.drop2 = nn.Dropout(0.3)
+        self.gru2 = nn.GRU(2 * hidden, hidden, batch_first=True, bidirectional=True)
+        self.project = nn.Sequential(
+            nn.Linear(2 * hidden, features), nn.ReLU(), nn.LayerNorm(features)
+        )
+        self.headB = nn.Linear(features, C)
+        self.headS = nn.Linear(features + C, C)
+        self.headA = nn.Linear(features + 2 * C, C)
+        self.headT = nn.Linear(features + 3 * C, C)
 
-  def encode(self, window):
-    """(batch, 256) tokens -> (batch, features)"""
-    h, _ = self.gru1(self.drop1(self.embed(window)))
-    _, h_n = self.gru2(self.drop2(h))
-    # last forward state + last backward state (the backward pass ends at the first token)
-    return self.project(torch.cat([h_n[0], h_n[1]], dim=-1))
+    def encode(self, window):
+        """(batch, 256) tokens -> (batch, features)"""
+        h, _ = self.gru1(self.drop1(self.embed(window)))
+        _, h_n = self.gru2(self.drop2(h))
+        # last forward state + last backward state (the backward pass ends at the first token)
+        return self.project(torch.cat([h_n[0], h_n[1]], dim=-1))
 
-  def forward(self, window, targets):
-    """Teacher-forced logits for all four voices. targets: (batch, 4) true tokens, columns S, A, T, B.
-    Returns logits in the same order (S, A, T, B)."""
-    f = self.encode(window)
-    one_hot = lambda col: F.one_hot(targets[:, col], self.num_classes).float()
-    b, s, a = one_hot(3), one_hot(0), one_hot(1)
-    logits_B = self.headB(f)
-    logits_S = self.headS(torch.cat([f, b], dim=-1))
-    logits_A = self.headA(torch.cat([f, b, s], dim=-1))
-    logits_T = self.headT(torch.cat([f, b, s, a], dim=-1))
-    return logits_S, logits_A, logits_T, logits_B
+    def forward(self, window, targets):
+        """Teacher-forced logits for all four voices. targets: (batch, 4) true tokens, columns S, A, T, B.
+        Returns logits in the same order (S, A, T, B)."""
+        f = self.encode(window)
+        one_hot = lambda col: F.one_hot(targets[:, col], self.num_classes).float()
+        b, s, a = one_hot(3), one_hot(0), one_hot(1)
+        logits_B = self.headB(f)
+        logits_S = self.headS(torch.cat([f, b], dim=-1))
+        logits_A = self.headA(torch.cat([f, b, s], dim=-1))
+        logits_T = self.headT(torch.cat([f, b, s, a], dim=-1))
+        return logits_S, logits_A, logits_T, logits_B
+
 
 model = Bach(num_classes).to(device)
 print(model)
@@ -410,24 +472,31 @@ print(f"{sum(p.numel() for p in model.parameters()):,} parameters")
 VOICES = ["S", "A", "T", "B"]
 
 # Same 80/20 split as the Keras notebook; then hold back the last 10% of the training part for validation
-X_train, X_test, Y_train, Y_test = train_test_split(X, Y, test_size=0.2, random_state=42)
+X_train, X_test, Y_train, Y_test = train_test_split(
+    X, Y, test_size=0.2, random_state=42
+)
 n_val = len(X_train) // 10
-to_tensors = lambda x, y: TensorDataset(torch.as_tensor(x, dtype=torch.long), torch.as_tensor(y, dtype=torch.long))
+to_tensors = lambda x, y: TensorDataset(
+    torch.as_tensor(x, dtype=torch.long), torch.as_tensor(y, dtype=torch.long)
+)
 train_set = to_tensors(X_train[:-n_val], Y_train[:-n_val])
 val_set = to_tensors(X_train[-n_val:], Y_train[-n_val:])
 test_set = to_tensors(X_test, Y_test)
 print(f"train {len(train_set)}, validation {len(val_set)}, test {len(test_set)}")
 
+
 def run_epoch(model, loader, optimizer=None, desc=None):
     """One pass over loader, with a progress bar. Trains if an optimizer is given, otherwise just scores.
-  Returns the total loss and each voice's loss and accuracy."""
+    Returns the total loss and each voice's loss and accuracy."""
     training = optimizer is not None
     model.train(training)
     # Running totals stay on the device, so the GPU isn't made to wait for the CPU after every batch
     loss_sum = torch.zeros(4, device=device)
     correct = torch.zeros(4, device=device)
     count = 0
-    pin = device.type == "cuda"      # add this line: non-blocking copies are only safe from pinned memory on CUDA
+    pin = (
+        device.type == "cuda"
+    )  # add this line: non-blocking copies are only safe from pinned memory on CUDA
 
     bar = tqdm(
         loader,
@@ -465,36 +534,55 @@ def run_epoch(model, loader, optimizer=None, desc=None):
         result[f"{name}_acc"] = correct[v] / count
     return result
 
+
 def summary(r):
-  return f"loss {r['loss']:.3f} | " + " ".join(f"{v} {r[v + '_acc']:.3f}" for v in VOICES)
+    return f"loss {r['loss']:.3f} | " + " ".join(
+        f"{v} {r[v + '_acc']:.3f}" for v in VOICES
+    )
+
 
 def fit(model, optimizer, epochs, batch_size, patience=None, checkpoint_dir=None):
-  """Train for up to epochs. With patience, stop after that many epochs without a better
-  validation loss and restore the best weights. With checkpoint_dir, save each new best."""
-  pin = device.type == "cuda"
-  train_loader = DataLoader(train_set, batch_size=batch_size, shuffle=True, pin_memory=pin)
-  val_loader = DataLoader(val_set, batch_size=1024, pin_memory=pin)
-  best_loss, best_state, bad_epochs = float("inf"), None, 0
-  for epoch in range(1, epochs + 1):
-    start = time.time()
-    train = run_epoch(model, train_loader, optimizer, desc=f"epoch {epoch}/{epochs} train")
-    val = run_epoch(model, val_loader, desc=f"epoch {epoch}/{epochs} val")
-    print(f"epoch {epoch:2d} ({time.time() - start:.0f}s)  train: {summary(train)}  ||  val: {summary(val)}")
-    if val["loss"] < best_loss:
-      best_loss, bad_epochs = val["loss"], 0
-      best_state = copy.deepcopy(model.state_dict())
-      if checkpoint_dir:
-        os.makedirs(checkpoint_dir, exist_ok=True)
-        path = f"{checkpoint_dir}/bach-{datetime.datetime.now():%Y%m%d}-{epoch:02d}-{val['loss']:.2f}.pt"
-        torch.save({"model": best_state, "num_classes": num_classes, "global_shift": int(global_shift)}, path)
-    else:
-      bad_epochs += 1
-      if patience is not None and bad_epochs >= patience:
-        print(f"no improvement for {patience} epochs, stopping")
-        break
-  if patience is not None and best_state is not None:
-    model.load_state_dict(best_state)   # keep the best epoch, not the last one
-  return best_loss
+    """Train for up to epochs. With patience, stop after that many epochs without a better
+    validation loss and restore the best weights. With checkpoint_dir, save each new best.
+    """
+    pin = device.type == "cuda"
+    train_loader = DataLoader(
+        train_set, batch_size=batch_size, shuffle=True, pin_memory=pin
+    )
+    val_loader = DataLoader(val_set, batch_size=1024, pin_memory=pin)
+    best_loss, best_state, bad_epochs = float("inf"), None, 0
+    for epoch in range(1, epochs + 1):
+        start = time.time()
+        train = run_epoch(
+            model, train_loader, optimizer, desc=f"epoch {epoch}/{epochs} train"
+        )
+        val = run_epoch(model, val_loader, desc=f"epoch {epoch}/{epochs} val")
+        print(
+            f"epoch {epoch:2d} ({time.time() - start:.0f}s)  train: {summary(train)}  ||  val: {summary(val)}"
+        )
+        if val["loss"] < best_loss:
+            best_loss, bad_epochs = val["loss"], 0
+            best_state = copy.deepcopy(model.state_dict())
+            if checkpoint_dir:
+                os.makedirs(checkpoint_dir, exist_ok=True)
+                path = f"{checkpoint_dir}/bach-{datetime.datetime.now():%Y%m%d}-{epoch:02d}-{val['loss']:.2f}.pt"
+                torch.save(
+                    {
+                        "model": best_state,
+                        "num_classes": num_classes,
+                        "global_shift": int(global_shift),
+                    },
+                    path,
+                )
+        else:
+            bad_epochs += 1
+            if patience is not None and bad_epochs >= patience:
+                print(f"no improvement for {patience} epochs, stopping")
+                break
+    if patience is not None and best_state is not None:
+        model.load_state_dict(best_state)  # keep the best epoch, not the last one
+    return best_loss
+
 
 optimizer = torch.optim.Adam(model.parameters(), lr=0.01)
 
@@ -505,7 +593,14 @@ fit(model, optimizer, epochs=1, batch_size=256)
 # In[ ]:
 
 
-fit(model, optimizer, epochs=10, batch_size=512, patience=3, checkpoint_dir=f"{PATH}/snapshots")
+fit(
+    model,
+    optimizer,
+    epochs=10,
+    batch_size=512,
+    patience=3,
+    checkpoint_dir=f"{PATH}/snapshots",
+)
 
 
 # Optional: load a saved checkpoint instead of training (set the file name).
@@ -528,7 +623,7 @@ fit(model, optimizer, epochs=10, batch_size=512, patience=3, checkpoint_dir=f"{P
 results = run_epoch(model, DataLoader(test_set, batch_size=1024))
 # Per-voice loss and accuracy (S = soprano, A = alto, T = tenor, B = bass)
 for name, value in results.items():
-  print(f"{name:>8}: {value:.3f}")
+    print(f"{name:>8}: {value:.3f}")
 
 
 # ## Generate
@@ -538,63 +633,73 @@ for name, value in results.items():
 
 @torch.no_grad()
 def sample_step(model, windows, temperatures):
-  """Pick the next (S, A, T, B) group for a batch of windows.
+    """Pick the next (S, A, T, B) group for a batch of windows.
 
-  windows: (batch, 256) long tensor on device; temperatures: (batch, 1) float tensor on device.
-  Bass first, then soprano given that bass, alto given bass and soprano, tenor given all three.
-  Each head sees the notes that were actually sampled, as it saw the true notes in training."""
-  f = model.encode(windows)
-  def sample(head, *given):
-    logits = head(torch.cat([f, *given], dim=-1)) / temperatures
-    note = torch.multinomial(F.softmax(logits, dim=-1), 1)[:, 0]
-    return note, F.one_hot(note, model.num_classes).float()
-  b, b_hot = sample(model.headB)
-  s, s_hot = sample(model.headS, b_hot)
-  a, a_hot = sample(model.headA, b_hot, s_hot)
-  t, _ = sample(model.headT, b_hot, s_hot, a_hot)
-  return torch.stack([s, a, t, b], dim=1)   # same column order as the data
+    windows: (batch, 256) long tensor on device; temperatures: (batch, 1) float tensor on device.
+    Bass first, then soprano given that bass, alto given bass and soprano, tenor given all three.
+    Each head sees the notes that were actually sampled, as it saw the true notes in training.
+    """
+    f = model.encode(windows)
+
+    def sample(head, *given):
+        logits = head(torch.cat([f, *given], dim=-1)) / temperatures
+        note = torch.multinomial(F.softmax(logits, dim=-1), 1)[:, 0]
+        return note, F.one_hot(note, model.num_classes).float()
+
+    b, b_hot = sample(model.headB)
+    s, s_hot = sample(model.headS, b_hot)
+    a, a_hot = sample(model.headA, b_hot, s_hot)
+    t, _ = sample(model.headT, b_hot, s_hot, a_hot)
+    return torch.stack([s, a, t, b], dim=1)  # same column order as the data
+
 
 def generate_batch(model, seeds, num, temperatures, max_ending=64):
-  """Generate one song per seed window, all at once (one batched model call per step).
+    """Generate one song per seed window, all at once (one batched model call per step).
 
-  seeds: (batch, 256) array of note tokens; temperatures: one per song.
-  Each song gets num groups, then keeps going until a chord is held
-  (same chord 3 times in a row), or until max_ending more groups have been generated.
-  Returns a list of (time_steps, 4) arrays (S, A, T, B)."""
-  model.eval()
-  seeds = np.asarray(seeds, dtype=np.int64)
-  windows = torch.as_tensor(seeds, device=device)
-  temps = torch.as_tensor(np.asarray(temperatures, dtype=np.float32), device=device).reshape(-1, 1)
-  batch = len(seeds)
+    seeds: (batch, 256) array of note tokens; temperatures: one per song.
+    Each song gets num groups, then keeps going until a chord is held
+    (same chord 3 times in a row), or until max_ending more groups have been generated.
+    Returns a list of (time_steps, 4) arrays (S, A, T, B)."""
+    model.eval()
+    seeds = np.asarray(seeds, dtype=np.int64)
+    windows = torch.as_tensor(seeds, device=device)
+    temps = torch.as_tensor(
+        np.asarray(temperatures, dtype=np.float32), device=device
+    ).reshape(-1, 1)
+    batch = len(seeds)
 
-  generated = []
-  length = np.full(batch, num + max_ending)
-  done = np.zeros(batch, dtype=bool)
-  count = np.zeros(batch, dtype=int)
-  prev = np.zeros((batch, 4), dtype=np.int64)
-  for i in range(num + max_ending):
-    print("." if i < num else "o", end='')
-    nxt_t = sample_step(model, windows, temps)
-    windows = torch.cat([windows[:, 4:], nxt_t], dim=1)
-    nxt = nxt_t.cpu().numpy()
-    generated.append(nxt)
-    if i >= num:  # ending: stop each song once it holds a chord
-      same = np.all(nxt == prev, axis=1)
-      count = np.where(same, count + 1, 0)
-      prev = nxt
-      finished = ~done & (count >= 3)
-      length[finished] = i + 1
-      done |= finished
-      if done.all():
-        break
-  print()
+    generated = []
+    length = np.full(batch, num + max_ending)
+    done = np.zeros(batch, dtype=bool)
+    count = np.zeros(batch, dtype=int)
+    prev = np.zeros((batch, 4), dtype=np.int64)
+    for i in range(num + max_ending):
+        print("." if i < num else "o", end="")
+        nxt_t = sample_step(model, windows, temps)
+        windows = torch.cat([windows[:, 4:], nxt_t], dim=1)
+        nxt = nxt_t.cpu().numpy()
+        generated.append(nxt)
+        if i >= num:  # ending: stop each song once it holds a chord
+            same = np.all(nxt == prev, axis=1)
+            count = np.where(same, count + 1, 0)
+            prev = nxt
+            finished = ~done & (count >= 3)
+            length[finished] = i + 1
+            done |= finished
+            if done.all():
+                break
+    print()
 
-  generated = np.stack(generated, axis=1)  # (batch, steps, 4)
-  songs = []
-  for k in range(batch):
-    song = np.concatenate([seeds[k], generated[k, :length[k]].reshape(-1)]).reshape(-1, 4)
-    songs.append(song[~np.all(song == 0, axis=1)])  # drop all-rest rows (song separators from the seed)
-  return songs
+    generated = np.stack(generated, axis=1)  # (batch, steps, 4)
+    songs = []
+    for k in range(batch):
+        song = np.concatenate(
+            [seeds[k], generated[k, : length[k]].reshape(-1)]
+        ).reshape(-1, 4)
+        songs.append(
+            song[~np.all(song == 0, axis=1)]
+        )  # drop all-rest rows (song separators from the seed)
+    return songs
 
 
 # In[ ]:
@@ -606,9 +711,9 @@ seed = get_zero_rows(X_test)
 gen_length = 96
 num_songs = 20
 try:
-  song_id = last_song_id + 1   # continue numbering after the previous batch
+    song_id = last_song_id + 1  # continue numbering after the previous batch
 except NameError:
-  song_id = random.randrange(1,100) * 500
+    song_id = random.randrange(1, 100) * 500
 
 # Generate the whole batch at once: each step runs every song through the model together
 seeds = np.stack([seed[random.randrange(len(seed))] for _ in range(num_songs)])
@@ -616,22 +721,15 @@ temperatures = [max(0.3, random.gauss(0.7, 0.1)) for _ in range(num_songs)]
 songs = generate_batch(model, seeds, gen_length, temperatures)
 
 for i, song in zip(range(song_id, song_id + num_songs), songs):
-  song_shifted = song.copy()
-  song_shifted[song_shifted > 0] += global_shift
-  quartet_to_midi(song_shifted, f"{outpath}/chorale-{i}.mid")
-  os.system(f"fluidsynth -ni -F {outpath}/chorale-{i}.wav -r 44100 font.sf2 {outpath}/chorale-{i}.mid")
-  plot_piano_roll(f"{outpath}/chorale-{i}.mid")
-  display(Audio(f'{outpath}/chorale-{i}.wav'))
+    song_shifted = song.copy()
+    song_shifted[song_shifted > 0] += global_shift
+    quartet_to_midi(song_shifted, f"{outpath}/chorale-{i}.mid")
+    # os.system(f"fluidsynth -ni -F {outpath}/chorale-{i}.wav -r 44100 font.sf2 {outpath}/chorale-{i}.mid")
+    # plot_piano_roll(f"{outpath}/chorale-{i}.mid")
+    # display(Audio(f'{outpath}/chorale-{i}.wav'))
 
 first_song_id = song_id
 last_song_id = i
 
 
 # In[ ]:
-
-
-# Replay the most recent batch of generated songs
-for i in range(first_song_id, last_song_id + 1):
-  plot_piano_roll(f"{outpath}/chorale-{i}.mid")
-  display(Audio(f'{outpath}/chorale-{i}.wav'))
-
