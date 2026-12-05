@@ -1,4 +1,6 @@
 ./snapshots
 *.keras
 .ipynb_checkpoints
-
+*/.DS_Store
+__pycache__/
+bach/.DS_Store
