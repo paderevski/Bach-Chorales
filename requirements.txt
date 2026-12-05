@@ -1,0 +1,10 @@
+mido
+torch
+tqdm
+pandas
+numpy
+matplotlib
+scikit-learn
+pretty_midi
+librosa
+jupyter
