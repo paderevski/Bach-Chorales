@@ -7,3 +7,4 @@ __pycache__/
 *.SF2
 *.wav
 *.pt
+env/**
