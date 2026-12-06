@@ -3,7 +3,7 @@
 
 # # Bach Chorales (PyTorch)
 
-# A Bach Chorale generator based on a small bidirectional GRU network, in PyTorch. Trains all four voices simultaneously, with teacher forcing per voice: bass is predicted first, then soprano given the bass, alto given bass and soprano, tenor given all three.
+# A Bach Chorale generator based on a small bidirectional LSTM network, in PyTorch. Trains all four voices simultaneously, with teacher forcing per voice: bass is predicted first, then soprano given the bass, alto given bass and soprano, tenor given all three.
 #
 # First install needed libraries
 
@@ -13,7 +13,7 @@
 import os
 
 # os.system("apt install fluidsynth")
-# os.system("cp /usr/share/sounds/sf2/FluidR3_GM.sf2 ./font.sf2")
+os.system("cp /usr/share/sounds/sf2/FluidR3_GM.sf2 ./font.sf2")
 
 
 # Imports, and pick the fastest device available (CUDA GPU, Apple Silicon GPU, or CPU)
@@ -281,13 +281,13 @@ def insert_row_every_nth(A, skip=16):
 
 
 def load_files(directory):
-    """load csv files into a numpy array, separating each with [0,0,0,0] and transposing to C maj/min"""
-    DM = np.array([0, 0, 0, 0])
-    csv_files = [
+    """Load each chorale separately and transpose it to C major/minor."""
+    chorales = []
+    csv_files = sorted(
         os.path.join(directory, file)
         for file in os.listdir(directory)
         if file.endswith(".csv")
-    ]
+    )
     for file in csv_files:
         df = pd.read_csv(file)
         dm = np.array(df)
@@ -295,34 +295,25 @@ def load_files(directory):
         if key > 6:
             key -= 12
         dm[dm > 0] -= key
-        # dm = insert_row_every_nth(dm, 16)
-        DM = np.append(DM, dm)
-        DM = np.append(DM, [0, 0, 0, 0])
-
-    shift = np.min(DM[DM > 0]) - 1
-    DM[DM > 0] -= shift
-    print("DM data range after shifting", np.min(DM[DM > 0]), np.max(DM))
-    plt.hist(DM)
-    plt.title("Frequency of notes")
-    plt.xlabel("Note")
-    plt.ylabel("Frequency")
-    return DM, shift
+        chorales.append(dm.reshape(-1))
+    return chorales
 
 
 # In[42]:
 
 
-def get_windows(DM, width=256, encoded=True):
-    """Convert matrix DM into windows of width width"""
+def get_windows(chorales, width=256, encoded=True):
+    """Create windows within each chorale, with a rest at each boundary."""
     X = []
     Y = []
-    for i in range(
-        0, DM.shape[0] - width - 4, 4
-    ):  # Changed loop condition to ensure enough space for y
-        x = DM[i : i + width]
-        y = DM[i + width : i + width + 4]  # Changed y to ensure shape is always (4,)
-        X.append(x)
-        Y.append(y)
+    for chorale in chorales:
+        rest = np.zeros(4, dtype=chorale.dtype)
+        dm = np.concatenate((rest, chorale, rest))
+        for i in range(0, len(dm) - width - 4 + 1, 4):
+            X.append(dm[i : i + width])
+            Y.append(dm[i + width : i + width + 4])
+    if not X:
+        raise ValueError(f"No chorales are long enough to make windows of width {width}")
     X = np.array(X)
     Y = np.array(Y)
     if encoded:
@@ -332,7 +323,6 @@ def get_windows(DM, width=256, encoded=True):
     print("X shape: ", X.shape)
     print("Y shape: ", Y.shape)
     return X, Y
-    # Y remains with shape (num_samples, 4)
 
 
 # In[43]:
@@ -404,11 +394,47 @@ def plot_piano_roll(midi_file_path, start_pitch=36, end_pitch=84, fs=100):
 
 print("Running Script...")
 
-DM, global_shift = load_files(directory=f"{PATH}/bach/train")
-X, Y = get_windows(
-    DM, width=256, encoded=True
-)  # Y: (samples, 4) note tokens, columns S, A, T, B
-num_classes = int(DM.max()) + 1  # tokens 0..max (0 = rest)
+chorales = load_files(directory=f"{PATH}/bach/train")
+train_chorales, test_chorales = train_test_split(
+    chorales, test_size=0.2, random_state=42
+)
+train_chorales, val_chorales = train_test_split(
+    train_chorales, test_size=0.1, random_state=42
+)
+
+# Augment only the training chorales by transposing them; validation and test stay untouched
+TRANSPOSE = range(-5, 6)
+
+
+def transpose(chorale, semitones):
+    shifted = chorale.copy()
+    shifted[shifted > 0] += semitones
+    return shifted
+
+
+train_chorales = [transpose(c, k) for c in train_chorales for k in TRANSPOSE]
+
+train_notes = np.concatenate(train_chorales)
+global_shift = int(train_notes[train_notes > 0].min()) - 1
+num_classes = int(train_notes.max()) - global_shift + 1  # 0 = rest
+
+
+def encode_chorales(chorales):
+    encoded = []
+    for chorale in chorales:
+        notes = chorale.copy()
+        notes[notes > 0] -= global_shift
+        if np.any((notes < 0) | (notes >= num_classes)) or np.any(
+            (chorale > 0) & (notes == 0)
+        ):
+            raise ValueError("Chorale contains notes outside the training vocabulary")
+        encoded.append(notes)
+    return encoded
+
+
+X_train, Y_train = get_windows(encode_chorales(train_chorales))
+X_val, Y_val = get_windows(encode_chorales(val_chorales))
+X_test, Y_test = get_windows(encode_chorales(test_chorales))
 print("num_classes:", num_classes)
 
 
@@ -421,16 +447,16 @@ print("Creating training class...")
 
 
 class Bach(nn.Module):
-    def __init__(self, num_classes, embed_dim=1000, hidden=256, features=128):
+    def __init__(self, num_classes, embed_dim=128, hidden=256, features=128):
         super().__init__()
         self.num_classes = num_classes
         C = num_classes
         self.embed = nn.Embedding(C + 1, embed_dim)
-        # Dropout on each GRU layer's input (like Keras' GRU(dropout=...)); cuDNN is used automatically on CUDA
-        self.drop1 = nn.Dropout(0.2)
-        self.gru1 = nn.GRU(embed_dim, hidden, batch_first=True, bidirectional=True)
-        self.drop2 = nn.Dropout(0.3)
-        self.gru2 = nn.GRU(2 * hidden, hidden, batch_first=True, bidirectional=True)
+        # Dropout on each LSTM layer's input (like Keras' LSTM(dropout=...)); cuDNN is used automatically on CUDA
+        self.drop1 = nn.Dropout(0.4)
+        self.lstm1 = nn.LSTM(embed_dim, hidden, batch_first=True, bidirectional=True)
+        self.drop2 = nn.Dropout(0.5)
+        self.lstm2 = nn.LSTM(2 * hidden, hidden, batch_first=True, bidirectional=True)
         self.project = nn.Sequential(
             nn.Linear(2 * hidden, features), nn.ReLU(), nn.LayerNorm(features)
         )
@@ -441,8 +467,8 @@ class Bach(nn.Module):
 
     def encode(self, window):
         """(batch, 256) tokens -> (batch, features)"""
-        h, _ = self.gru1(self.drop1(self.embed(window)))
-        _, h_n = self.gru2(self.drop2(h))
+        h, _ = self.lstm1(self.drop1(self.embed(window)))
+        _, (h_n, _) = self.lstm2(self.drop2(h))
         # last forward state + last backward state (the backward pass ends at the first token)
         return self.project(torch.cat([h_n[0], h_n[1]], dim=-1))
 
@@ -471,16 +497,12 @@ print(f"{sum(p.numel() for p in model.parameters()):,} parameters")
 
 VOICES = ["S", "A", "T", "B"]
 
-# Same 80/20 split as the Keras notebook; then hold back the last 10% of the training part for validation
-X_train, X_test, Y_train, Y_test = train_test_split(
-    X, Y, test_size=0.2, random_state=42
-)
-n_val = len(X_train) // 10
+# Chorales were split before windowing: 20% test, then 10% of the remainder for validation.
 to_tensors = lambda x, y: TensorDataset(
     torch.as_tensor(x, dtype=torch.long), torch.as_tensor(y, dtype=torch.long)
 )
-train_set = to_tensors(X_train[:-n_val], Y_train[:-n_val])
-val_set = to_tensors(X_train[-n_val:], Y_train[-n_val:])
+train_set = to_tensors(X_train, Y_train)
+val_set = to_tensors(X_val, Y_val)
 test_set = to_tensors(X_test, Y_test)
 print(f"train {len(train_set)}, validation {len(val_set)}, test {len(test_set)}")
 
@@ -541,9 +563,12 @@ def summary(r):
     )
 
 
-def fit(model, optimizer, epochs, batch_size, patience=None, checkpoint_dir=None):
+def fit(
+    model, optimizer, epochs, batch_size, patience=None, checkpoint_dir=None, scheduler=None
+):
     """Train for up to epochs. With patience, stop after that many epochs without a better
     validation loss and restore the best weights. With checkpoint_dir, save each new best.
+    A plateau scheduler, if provided, is stepped after each validation epoch.
     """
     pin = device.type == "cuda"
     train_loader = DataLoader(
@@ -557,8 +582,11 @@ def fit(model, optimizer, epochs, batch_size, patience=None, checkpoint_dir=None
             model, train_loader, optimizer, desc=f"epoch {epoch}/{epochs} train"
         )
         val = run_epoch(model, val_loader, desc=f"epoch {epoch}/{epochs} val")
+        if scheduler is not None:
+            scheduler.step(val["loss"])
         print(
             f"epoch {epoch:2d} ({time.time() - start:.0f}s)  train: {summary(train)}  ||  val: {summary(val)}"
+            f"  ||  next lr: {optimizer.param_groups[0]['lr']:.6g}"
         )
         if val["loss"] < best_loss:
             best_loss, bad_epochs = val["loss"], 0
@@ -584,10 +612,13 @@ def fit(model, optimizer, epochs, batch_size, patience=None, checkpoint_dir=None
     return best_loss
 
 
-optimizer = torch.optim.Adam(model.parameters(), lr=0.01)
+optimizer = torch.optim.AdamW(model.parameters(), lr=0.004, weight_decay=0.01)
+scheduler = torch.optim.lr_scheduler.ReduceLROnPlateau(
+    optimizer, mode="min", factor=0.5, patience=1, threshold=0
+)
 
 # One warm-up epoch
-fit(model, optimizer, epochs=1, batch_size=256)
+fit(model, optimizer, epochs=1, batch_size=1024, scheduler=scheduler)
 
 
 # In[ ]:
@@ -596,10 +627,11 @@ fit(model, optimizer, epochs=1, batch_size=256)
 fit(
     model,
     optimizer,
-    epochs=10,
-    batch_size=512,
+    epochs=40,
+    batch_size=2048,
     patience=3,
     checkpoint_dir=f"{PATH}/snapshots",
+    scheduler=scheduler,
 )
 
 
@@ -698,7 +730,7 @@ def generate_batch(model, seeds, num, temperatures, max_ending=64):
         ).reshape(-1, 4)
         songs.append(
             song[~np.all(song == 0, axis=1)]
-        )  # drop all-rest rows (song separators from the seed)
+        )  # drop all-rest rows (including the seed's start marker)
     return songs
 
 
@@ -724,7 +756,10 @@ for i, song in zip(range(song_id, song_id + num_songs), songs):
     song_shifted = song.copy()
     song_shifted[song_shifted > 0] += global_shift
     quartet_to_midi(song_shifted, f"{outpath}/chorale-{i}.mid")
-    # os.system(f"fluidsynth -ni -F {outpath}/chorale-{i}.wav -r 44100 font.sf2 {outpath}/chorale-{i}.mid")
+    os.system(f"fluidsynth -ni -F {outpath}/chorale-{i}.wav -r 44100 font.sf2 {outpath}/chorale-{i}.mid")
+    # Requires ffmpeg (apt install ffmpeg); the intermediate wav is deleted once converted
+    if os.system(f"ffmpeg -y -loglevel error -i {outpath}/chorale-{i}.wav -codec:a libmp3lame -q:a 2 {outpath}/chorale-{i}.mp3") == 0:
+        os.remove(f"{outpath}/chorale-{i}.wav")
     # plot_piano_roll(f"{outpath}/chorale-{i}.mid")
     # display(Audio(f'{outpath}/chorale-{i}.wav'))
 
