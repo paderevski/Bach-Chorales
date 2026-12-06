@@ -1,12 +1,9 @@
 ./snapshots
 *.keras
 .ipynb_checkpoints
-*/.DS_Store
 __pycache__/
-bach/.DS_Store
 .DS_Store
 *.sf2
 *.SF2
-*.ipynb
 *.wav
 *.pt
