@@ -612,7 +612,7 @@ def fit(
     return best_loss
 
 
-optimizer = torch.optim.AdamW(model.parameters(), lr=0.004, weight_decay=0.01)
+optimizer = torch.optim.AdamW(model.parameters(), lr=0.002, weight_decay=0.01)
 scheduler = torch.optim.lr_scheduler.ReduceLROnPlateau(
     optimizer, mode="min", factor=0.5, patience=1, threshold=0
 )
@@ -628,7 +628,7 @@ fit(
     model,
     optimizer,
     epochs=40,
-    batch_size=2048,
+    batch_size=1024,
     patience=3,
     checkpoint_dir=f"{PATH}/snapshots",
     scheduler=scheduler,
